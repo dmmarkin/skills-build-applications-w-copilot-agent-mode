@@ -12,6 +12,33 @@ describe('OctoFit data contract', () => {
     expect(error?.errors.email).toBeDefined();
     expect(error?.errors.fitnessGoal).toBeDefined();
   });
+  it('normalizes user, activity, and workout strings and rejects blank required user fields', () => {
+    const user = new User({ name: ' Mona ', email: ' MONA@EXAMPLE.COM ', fitnessGoal: ' Endurance ' });
+    expect(user.name).toBe('Mona');
+    expect(user.email).toBe('mona@example.com');
+    expect(user.fitnessGoal).toBe('endurance');
+
+    const activity = new Activity({
+      user: new mongoose.Types.ObjectId(),
+      team: new mongoose.Types.ObjectId(),
+      type: ' RUN ',
+      minutes: 1,
+      points: 0,
+      occurredAt: new Date(),
+    });
+    expect(activity.type).toBe('run');
+
+    const workout = new Workout({ title: ' Intervals ', focus: ' Endurance ', minutes: 1, difficulty: ' Moderate ' });
+    expect(workout.title).toBe('Intervals');
+    expect(workout.focus).toBe('endurance');
+    expect(workout.difficulty).toBe('moderate');
+
+    const blankUser = new User({ name: '  ', email: '  ', fitnessGoal: '  ' });
+    const error = blankUser.validateSync();
+    expect(error?.errors.name).toBeDefined();
+    expect(error?.errors.email).toBeDefined();
+    expect(error?.errors.fitnessGoal).toBeDefined();
+  });
   it('requires teams to have a name, mascot, and members array', () => {
     const team = new Team({ name: 'Octocats', mascot: 'Mona', members: [] });
     expect(team.validateSync()).toBeUndefined();
@@ -34,6 +61,34 @@ describe('OctoFit data contract', () => {
     expect(error?.errors.minutes).toBeDefined();
     expect(error?.errors.points).toBeDefined();
     expect(error?.errors.occurredAt).toBeDefined();
+  });
+  it('enforces activity and workout numeric lower bounds', () => {
+    const validActivity = new Activity({
+      user: new mongoose.Types.ObjectId(),
+      team: new mongoose.Types.ObjectId(),
+      type: 'run',
+      minutes: 1,
+      points: 0,
+      occurredAt: new Date(),
+    });
+    expect(validActivity.validateSync()).toBeUndefined();
+
+    const invalidActivity = new Activity({
+      user: new mongoose.Types.ObjectId(),
+      team: new mongoose.Types.ObjectId(),
+      type: 'run',
+      minutes: 0,
+      points: -1,
+      occurredAt: new Date(),
+    });
+    const activityError = invalidActivity.validateSync();
+    expect(activityError?.errors.minutes).toBeDefined();
+    expect(activityError?.errors.points).toBeDefined();
+
+    const validWorkout = new Workout({ title: 'Intervals', focus: 'endurance', minutes: 1, difficulty: 'moderate' });
+    expect(validWorkout.validateSync()).toBeUndefined();
+    const invalidWorkout = new Workout({ title: 'Intervals', focus: 'endurance', minutes: 0, difficulty: 'moderate' });
+    expect(invalidWorkout.validateSync()?.errors.minutes).toBeDefined();
   });
   it('defines workout suggestions with focus, duration, and difficulty', () => {
     const workout = new Workout({ title: 'Intervals' });
@@ -59,10 +114,10 @@ describe('OctoFit data contract', () => {
       await Team.updateOne({ _id: sentinelTeam._id }, { $addToSet: { members: sentinelUser._id } });
       const previousTeam = await Team.create({ name: 'Previous team', mascot: 'Mona', members: [] });
       const existingMona = await User.create({
-        name: 'Mona',
+        name: 'Old Mona',
         email: 'mona@example.com',
         team: previousTeam._id,
-        fitnessGoal: 'endurance',
+        fitnessGoal: 'strength',
       });
       await Team.updateOne({ _id: previousTeam._id }, { $addToSet: { members: existingMona._id } });
       const sentinelActivity = await Activity.create({
@@ -106,6 +161,8 @@ describe('OctoFit data contract', () => {
       expect(seededTeam).toBeTruthy();
       expect(retainedPreviousTeam).toBeTruthy();
       if (!seededMona || !seededTeam || !seededMona.team || !retainedPreviousTeam) throw new Error('Seed did not create linked Octocats fixtures');
+      expect(seededMona.name).toBe('Mona');
+      expect(seededMona.fitnessGoal).toBe('endurance');
       expect(seededMona.team.toString()).toBe(seededTeam._id.toString());
       expect(seededTeam.members.map((member) => member.toString())).toContain(seededMona._id.toString());
       expect(retainedPreviousTeam.members.map((member) => member.toString())).not.toContain(seededMona._id.toString());
