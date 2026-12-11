@@ -71,9 +71,17 @@ export async function createTeam(input: unknown) {
   const name = requiredText(input, 'name');
   const mascot = requiredText(input, 'mascot');
   const members = objectIdList(input.members);
-  const existingMembers = await User.find({ _id: { $in: members } }).select('_id').lean();
+  const existingMembers = await User.find({ _id: { $in: members } }).select('_id team').lean();
   if (existingMembers.length !== members.length) notFound('One or more team members were not found');
-  return Team.create({ name, mascot, members });
+  const team = await Team.create({ name, mascot, members });
+  await Promise.all([
+    Team.updateMany(
+      { _id: { $ne: team._id }, members: { $in: members } },
+      { $pull: { members: { $in: members } } },
+    ),
+    User.updateMany({ _id: { $in: members } }, { $set: { team: team._id } }),
+  ]);
+  return team;
 }
 
 export async function getLeaderboard() {

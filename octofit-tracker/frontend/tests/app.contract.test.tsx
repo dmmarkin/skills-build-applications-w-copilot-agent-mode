@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App.js';
@@ -39,6 +40,45 @@ describe('OctoFit presentation contract', () => {
     await waitFor(() => expect(screen.getByText(/run/i)).toBeInTheDocument());
   });
 
+  it('creates an activity with the submitted form values', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'POST' && url.endsWith('/api/activities')) {
+        return new Response(JSON.stringify({
+          activity: {
+            type: JSON.parse(String(init.body)).type,
+            minutes: JSON.parse(String(init.body)).minutes,
+            points: JSON.parse(String(init.body)).minutes,
+          },
+        }), { status: 201 });
+      }
+      return new Response(JSON.stringify({ activities: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderRoute('/activities');
+
+    await user.type(await screen.findByLabelText(/user id/i), '507f1f77bcf86cd799439011');
+    await user.type(screen.getByLabelText(/team id/i), '507f1f77bcf86cd799439012');
+    await user.selectOptions(screen.getByLabelText(/activity type/i), 'run');
+    await user.clear(screen.getByLabelText(/minutes/i));
+    await user.type(screen.getByLabelText(/minutes/i), '30');
+    await user.click(screen.getByRole('button', { name: /add activity/i }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/activities',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          userId: '507f1f77bcf86cd799439011',
+          teamId: '507f1f77bcf86cd799439012',
+          type: 'run',
+          minutes: 30,
+        }),
+      }),
+    ));
+  });
+
   it('renders teams, leaderboard, and workout suggestions with accessible content', async () => {
     const teams = renderRoute('/teams');
     await waitFor(() => expect(screen.getByText(/Octocats/)).toBeInTheDocument());
@@ -48,6 +88,42 @@ describe('OctoFit presentation contract', () => {
     leaderboard.unmount();
     renderRoute('/workouts');
     await waitFor(() => expect(screen.getByText(/Intervals/)).toBeInTheDocument());
+  });
+
+  it('creates a team with the submitted form values', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === 'POST' && url.endsWith('/api/teams')) {
+        return new Response(JSON.stringify({
+          team: {
+            name: 'Octocats',
+            mascot: 'Mona',
+            members: ['507f1f77bcf86cd799439011'],
+          },
+        }), { status: 201 });
+      }
+      return new Response(JSON.stringify({ teams: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderRoute('/teams');
+
+    await user.type(await screen.findByLabelText(/team name/i), 'Octocats');
+    await user.type(screen.getByLabelText(/mascot/i), 'Mona');
+    await user.type(screen.getByLabelText(/member ids/i), '507f1f77bcf86cd799439011');
+    await user.click(screen.getByRole('button', { name: /add team/i }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/teams',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Octocats',
+          mascot: 'Mona',
+          members: ['507f1f77bcf86cd799439011'],
+        }),
+      }),
+    ));
   });
 
   it('requests workout suggestions for a specific user', async () => {
